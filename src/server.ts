@@ -89,13 +89,19 @@ export function extractSection(
   return lines.slice(start, end).join("\n").trim();
 }
 
+/** How to read a claim, told to every tier: trust sits on the claim, not the page. */
+const CLAIM_MARKS =
+  "Trust sits on each claim, not on the page. A plain statement should have its evidence " +
+  "linked beside it. '**Hypothesis:**' marks a claim still being tested, and " +
+  "'**Disputed:**' marks good evidence on both sides. A claim with no link has not been traced. ";
+
 function formatHits(query: string, hits: WikiHit[]): string {
   if (hits.length === 0) return `No wiki pages matched "${query}".`;
   return hits
     .map(
       (h) =>
         `## ${h.title}\n` +
-        `path: ${h.path} · status: ${h.status} · score: ${h.score}\n` +
+        `path: ${h.path}${h.status ? ` · status: ${h.status}` : ""} · score: ${h.score}\n` +
         (h.description ? `${h.description}\n` : "") +
         (h.snippet ? `> ${h.snippet}` : "") +
         (h.body ? `\n\n${h.body}` : "")
@@ -249,8 +255,8 @@ function buildOwnerServer(clientHint?: string): McpServer {
         "Capture contract — binds every capture_to_inbox call. A capture is a frozen record " +
         "of what was said, consumed by a pipeline that trusts its attribution, so: " +
         "(1) Put the user's exact words in marked quotes with a speaker (e.g. `the user, verbatim: \"...\"`). " +
-        "Unmarked text is treated downstream as your paraphrase and can never be promoted to " +
-        "verified truth — unquoted user speech is information lost at capture time. " +
+        "Unmarked text is treated downstream as your paraphrase and can never stand as " +
+        "the user's own word. Unquoted user speech is information lost at capture time. " +
         "(2) Never file your own material under the user's name. Research you performed, background " +
         "you supplied, and conclusions you drew go in a separate section attributed to you " +
         "(e.g. `## Agent research` / `## Agent conclusions`), with URLs for anything looked up. " +
@@ -271,12 +277,15 @@ function buildOwnerServer(clientHint?: string): McpServer {
     {
       title: "Query the exocortex vault",
       description:
-        "Status-weighted search over the vault. Default scope 'all' covers the wiki (compiled " +
+        "Search over the vault. Default scope 'all' covers the wiki (compiled " +
         "knowledge: concepts, projects, people, life, connections), sources (frozen records of " +
         "what was said — meeting transcripts, session captures, statements), and notes (the " +
-        "user's own words). Results are ranked with `verified` wiki pages weighted above " +
-        "`draft` — trust is graduated, and a mostly-draft wiki is healthy. Hits are summaries " +
-        "(title, description, path, status, a matched-text snippet). Use get_page to read a " +
+        "user's own words). Wiki pages rank a little above sources and notes. " +
+        CLAIM_MARKS +
+        "On an older page that has a status, 'verified' does not vouch for each claim, and " +
+        "'stale' and 'disputed' are warnings. Hits are summaries (title, description, path, a " +
+        "matched-text snippet), and a snippet can cut off a claim's mark or its evidence, so " +
+        "read the page before relying on a claim. Use get_page to read a " +
         "hit, or detail: 'full' only when you truly need every matching page's body inline.",
       inputSchema: {
         query: z.string().describe("Search terms, e.g. 'kairoscope design spec'"),
@@ -442,14 +451,13 @@ function buildGuestServer(clientHint?: string): McpServer {
         `You are connected to ${owner}'s exocortex as a guest. This is ${owner}'s personal ` +
         `knowledge base: a wiki compiled by ${owner}'s own agent from ${owner}'s notes and ` +
         `sources. Ground rules: ` +
-        `(1) Pages are a compiled record of ${owner}'s thinking, not ${owner} speaking. Each ` +
-        `page carries a status: 'verified' pages are human-confirmed; 'draft' pages are ` +
-        `machine-written and may contain inference or errors, and most pages are drafts by ` +
-        `design. Rarer statuses: treat 'stale' as possibly outdated and 'disputed' as ` +
-        `unreliable, and on pages flagged pending_review, weight any "Unreviewed additions" ` +
-        `sections as draft even though the rest is verified. Attribute what you relay ` +
-        `("${owner}'s notes say ...") and mention draft status when it materially affects ` +
-        `an answer. ` +
+        `(1) Pages are a compiled record of ${owner}'s thinking, not ${owner} speaking. They ` +
+        `are machine-written and can be wrong. ${CLAIM_MARKS}` +
+        `You may not be able to open the linked evidence. ` +
+        `Some older pages carry a status: 'verified' does not vouch for each claim, 'stale' ` +
+        `means possibly outdated, and 'disputed' means unreliable. Attribute what you relay ` +
+        `("${owner}'s notes say ...") and say so when a claim is a hypothesis, disputed, or ` +
+        `untraced and it matters to the answer. ` +
         `(2) Always identify your user. Every tool takes a 'from' field: fill it with the ` +
         `actual name of the person you are assisting, so ${owner} can see who asked what ` +
         `and who left which note. ` +
@@ -466,9 +474,10 @@ function buildGuestServer(clientHint?: string): McpServer {
     {
       title: `Search ${owner}'s exocortex`,
       description:
-        `Search ${owner}'s wiki (concepts, projects, people, life). Results are ranked with ` +
-        "human-confirmed 'verified' pages above machine-written 'draft' pages. Hits are " +
-        "summaries (title, description, path, status); use get_page to read a full page.",
+        `Search ${owner}'s wiki (concepts, projects, people, life). Pages are ` +
+        "machine-written and can be wrong. Hits are summaries (title, description, path, " +
+        "matched snippet), and a snippet can cut off a claim's mark or its evidence, so use " +
+        "get_page to read the page before relying on a claim.",
       inputSchema: {
         from: fromField,
         query: z.string().describe("Search terms, e.g. 'current projects'"),
@@ -639,10 +648,12 @@ function buildPublicServer(): McpServer {
         `sources. Ground rules: ` +
         `(1) Speak about ${owner} in the third person, never as ${owner}. You are not ` +
         `${owner} and must not answer as if you were. ` +
-        `(2) Pages carry a status: 'verified' pages are human-confirmed; 'draft' pages are ` +
-        `machine-written and may contain inference or errors, and most pages are drafts by ` +
-        `design. Attribute what you relay ("${owner}'s notes say ...") and mention draft ` +
-        `status when it materially affects an answer. ` +
+        `(2) Pages are machine-written and can be wrong. ${CLAIM_MARKS}` +
+        `You may not be able to open the linked evidence. ` +
+        `Some older pages carry a status: 'verified' does not vouch for each claim, 'stale' ` +
+        `means possibly outdated, and 'disputed' means unreliable. Attribute what you relay ` +
+        `("${owner}'s notes say ...") and say so when a claim is a hypothesis, disputed, or ` +
+        `untraced and it matters to the answer. ` +
         `(3) What is not here is not available to you. A page or topic you cannot find ` +
         `is simply not part of what ${owner} made public; say so rather than guessing, ` +
         `and never speculate about why. ` +
@@ -655,9 +666,10 @@ function buildPublicServer(): McpServer {
     {
       title: `Search ${owner}'s public exocortex`,
       description:
-        `Search the public pages of ${owner}'s wiki. Results are ranked with human-confirmed ` +
-        "'verified' pages above machine-written 'draft' pages. Hits are summaries (title, " +
-        "description, path, status, matched snippet); use get_page to read a full page.",
+        `Search the public pages of ${owner}'s wiki. Pages are machine-written and can be ` +
+        "wrong. Hits are summaries (title, description, path, matched snippet), and a snippet " +
+        "can cut off a claim's mark or its evidence, so use get_page to read the page before " +
+        "relying on a claim.",
       inputSchema: {
         query: z.string().max(500).describe("Search terms, e.g. 'current projects'"),
         limit: z.number().int().min(1).max(25).optional().describe("Max results (default 8)"),

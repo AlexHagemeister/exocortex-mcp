@@ -18,7 +18,8 @@ export interface WikiHit {
   path: string;
   title: string;
   description: string;
-  status: string;
+  /** Only when the page has one: older vaults still put a status on pages. */
+  status?: string;
   score: number;
   /** Where the query matched in the body — always present so a hit whose
    * description says nothing about the matched term is still judgeable. */
@@ -46,15 +47,16 @@ interface WikiDoc extends SearchDoc {
   bodyLower: string;
 }
 
-// Trust is graduated in the vault: agents write freely as draft, promotion to
-// verified is a human act, and readers weight by status. Missing status means
-// the page predates the status model, is index scaffolding, or is a source or
-// note (which carry provenance, not status).
-const STATUS_WEIGHT: Record<string, number> = {
-  verified: 1.5,
-  draft: 1.0,
+// Wiki pages are the compiled layer, so they rank a little above the sources
+// and notes they were built from. The edge comes from where a file lives. A
+// page's status, if an older vault still has one, does not change its rank.
+const ROOT_WEIGHT: Record<keyof typeof SCOPE_ROOTS, number> = {
+  wiki: 1.0,
+  sources: 0.9,
+  notes: 0.9,
 };
-const DEFAULT_STATUS_WEIGHT = 0.9;
+// Day logs live under wiki/ but mention everything, so they get no edge.
+const LOG_WEIGHT = 0.9;
 
 let index: WikiDoc[] | null = null;
 let indexedAt = 0;
@@ -174,15 +176,15 @@ export async function queryWiki(
       score += Math.min(countOccurrences(doc.bodyLower, term), 5);
     }
     if (score === 0) continue;
-    score *= STATUS_WEIGHT[doc.status] ?? DEFAULT_STATUS_WEIGHT;
+    score *= doc.path.startsWith("wiki/log/") ? LOG_WEIGHT : ROOT_WEIGHT[doc.root];
     const hit: WikiHit = {
       path: doc.path,
       title: doc.title,
       description: doc.description,
-      status: doc.status || "(none)",
       score: Math.round(score * 100) / 100,
       snippet: makeSnippet(doc, terms),
     };
+    if (doc.status) hit.status = doc.status;
     if (detail === "full") hit.body = doc.body;
     hits.push(hit);
   }

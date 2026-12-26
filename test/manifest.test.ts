@@ -52,6 +52,14 @@ before(() => {
   write("wiki/people/anna.md", page("Anna", "A friend. Likes zebrafish."));
   write("wiki/log/2026-09-01.md", page("Day log", "Zebrafish all day."));
   write("wiki/chronicle/2026-09-01-tue.md", page("Chronicle", "More zebrafish."));
+  // same matches everywhere, so only location and status could change a score
+  const ranked = (status: string) => `---\ntitle: "Ranked"\n${status}---\nA walrus.\n`;
+  write("wiki/concepts/plain.md", ranked(""));
+  write("wiki/concepts/draft.md", ranked("status: draft\n"));
+  write("wiki/concepts/verified.md", ranked("status: verified\n"));
+  write("sources/statement.md", ranked("status: verified\n"));
+  write("notes/thought.md", ranked(""));
+  write("wiki/log/2026-01-02.md", ranked(""));
   write("notes/private.md", "SECRET zebrafish");
   write("sources/inbox/2026-09-01-x.md", "source zebrafish");
   fs.symlinkSync(path.join("..", "notes", "private.md"), path.join(fixture, "wiki", "shortcut.md"));
@@ -168,7 +176,7 @@ test("public: in-scope reads and filtered listings", async () => {
   const root = await text(c, "get_page", { path: "wiki" });
   assert.equal(root.isError, false);
   const entries = root.text.split("\n").slice(1);
-  assert.deepEqual(entries, ["life/", "projects/"]);
+  assert.deepEqual(entries, ["concepts/", "life/", "projects/"]);
   const life = await text(c, "get_page", { path: "wiki/life" });
   assert.deepEqual(life.text.split("\n").slice(1), ["pursuit.md"]);
   await c.close();
@@ -214,4 +222,38 @@ test("guest and owner tiers are untouched by the public deny list", async () => 
   assert.equal(note.isError, false);
   assert.match(note.text, /SECRET/);
   await o.close();
+});
+
+test("search ranks by location, never by status, and shows a status only where one exists", async () => {
+  const o = await connect("owner");
+  const found = await text(o, "query_wiki", { query: "walrus" });
+  const lines = found.text.split("\n").filter((l) => l.startsWith("path: "));
+  const score = (p: string) => {
+    const line = lines.find((l) => l.startsWith(`path: ${p} `));
+    assert.ok(line, p);
+    return Number(line.split("score: ")[1]);
+  };
+  const plain = score("wiki/concepts/plain.md");
+  assert.equal(score("wiki/concepts/draft.md"), plain);
+  assert.equal(score("wiki/concepts/verified.md"), plain);
+  assert.ok(plain > score("sources/statement.md"));
+  assert.ok(plain > score("notes/thought.md"));
+  assert.ok(plain > score("wiki/log/2026-01-02.md"));
+  assert.match(found.text, /wiki\/concepts\/verified\.md · status: verified · score/);
+  assert.match(found.text, /wiki\/concepts\/plain\.md · score/);
+  await o.close();
+});
+
+test("every tier explains claim marks, and guest and public say pages can be wrong", async () => {
+  for (const role of ["owner", "guest", "public"] as const) {
+    const c = await connect(role);
+    const query = (await c.listTools()).tools.find((t) => t.name === "query_wiki");
+    const told = `${c.getInstructions()}\n${query?.description}`;
+    assert.match(told, /\*\*Hypothesis:\*\*/, role);
+    assert.match(told, /\*\*Disputed:\*\*/, role);
+    assert.match(told, /no link has not been traced/, role);
+    assert.doesNotMatch(told, /human-confirmed|ranked with/, role);
+    if (role !== "owner") assert.match(told, /machine-written and can be wrong/, role);
+    await c.close();
+  }
 });
