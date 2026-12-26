@@ -115,8 +115,18 @@ fi
 # Leased, not blind: if anything landed on the branch since the fetch above,
 # this is rejected rather than overwriting a capture nothing else has a copy of.
 # The next run consumes it.
-if ! git push origin "origin/main:refs/heads/$BRANCH" --force-with-lease="refs/heads/$BRANCH:$LEASE"; then
-  echo "HALT: $BRANCH moved since fetch — not resetting. The next run will consume what arrived." >&2
+# Only git's "stale info" rejection means that happened; anything else (a hook,
+# the network, auth) gets its own message. LC_ALL=C keeps the wording matchable.
+push_ok=1
+push_out="$(LC_ALL=C git push origin "origin/main:refs/heads/$BRANCH" --force-with-lease="refs/heads/$BRANCH:$LEASE" 2>&1)" || push_ok=0
+[ -z "$push_out" ] || printf '%s\n' "$push_out" >&2
+if [ "$push_ok" -eq 0 ]; then
+  case "$push_out" in
+    *"(stale info)"*)
+      echo "HALT: $BRANCH moved since fetch — not resetting. The next run will consume what arrived." >&2 ;;
+    *)
+      echo "HALT: could not reset $BRANCH — the push failed; git's error is above. The branch is left as it was." >&2 ;;
+  esac
   exit 1
 fi
 echo "Reset $BRANCH to origin/main."
