@@ -152,6 +152,15 @@ test("token matching picks the tier, and unset tiers cannot be reached", () => {
 // ---- term redaction ----
 import { compileTerms, mentions, redactBody, redactPage } from "../src/public.js";
 
+test("a multi-word term matches its hyphenated form, as in a filename", () => {
+  const m = compileTerms(["blue heron"]);
+  assert.equal(mentions("wiki/projects/blue-heron/index.md", m), true);
+  assert.equal(mentions("wiki/projects/blue-heron-2026.md", m), true);
+  assert.equal(mentions("the blue heron page", m), true);
+  assert.equal(mentions("wiki/projects/blueheron.md", m), false);
+  assert.equal(mentions("wiki/projects/blue/heron.md", m), false);
+});
+
 test("terms match whole words, case-insensitively, with flexible whitespace", () => {
   const m = compileTerms(["trep", "take 3", "Big Stick"]);
   assert.equal(mentions("worked with TREP on intake", m), true);

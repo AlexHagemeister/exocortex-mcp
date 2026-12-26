@@ -138,7 +138,8 @@ export type TermMatcher = RegExp | null;
 /**
  * Compile operator-supplied terms into one case-insensitive matcher that
  * fires on whole words only: "trep" must not match inside "entrepreneur".
- * Internal whitespace in a term matches any run of whitespace.
+ * Internal whitespace in a term matches any run of whitespace or hyphens, so
+ * a term also catches the hyphenated page name for its topic.
  */
 export function compileTerms(terms: string[]): TermMatcher {
   const parts = terms
@@ -148,7 +149,7 @@ export function compileTerms(terms: string[]): TermMatcher {
       t
         .split(/\s+/)
         .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-        .join("\\s+")
+        .join("[\\s-]+")
     );
   if (parts.length === 0) return null;
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${parts.join("|")})(?![\\p{L}\\p{N}])`, "iu");
