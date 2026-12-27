@@ -3,6 +3,7 @@ import path from "node:path";
 import os from "node:os";
 import { INBOX_BRANCH, MIRROR_DIR } from "./config.js";
 import { ensureFresh, git } from "./mirror.js";
+import { slugify } from "./slug.js";
 
 export interface CaptureInput {
   title: string;
@@ -14,16 +15,6 @@ export interface CaptureInput {
   client?: string;
   /** Prepended to the filename slug (e.g. "guest-note-") so guest drops are distinguishable at a glance. */
   filenamePrefix?: string;
-}
-
-function slugify(title: string): string {
-  return (
-    title
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 60) || "capture"
-  );
 }
 
 /** Exported for tests. Newlines fold to \n — an embedded line break in a
